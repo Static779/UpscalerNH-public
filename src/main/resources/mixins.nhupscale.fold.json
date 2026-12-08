@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8.5-GTNH",
+  "package": "dev.whalestorm.nhupscale.mixins.fold",
+  "plugin": "dev.whalestorm.nhupscale.mixins.FoldMixinPlugin",
+  "refmap": "mixins.nhupscale.refmap.json",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_8",
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

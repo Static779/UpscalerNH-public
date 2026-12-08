@@ -1,0 +1,21 @@
+{
+	"modListVersion": 2,
+	"modList": [{
+		"modid": "${modId}",
+		"name": "${modName}",
+		"description": "FSR 1 and NVIDIA DLSS upscaling for Angelica (GTNH): renders the world at a lower resolution and upscales it before the HUD. Windows x64 and Linux x86_64. License: LGPL-3.0-only.",
+		"version": "${modVersion}",
+		"mcversion": "${minecraftVersion}",
+		"url": "",
+		"updateUrl": "",
+		"authorList": ["whalestorm"],
+		"credits": "Framebuffer-swap approach and FSR 1 GLSL from Angelica PR #1929 (LGPL-3.0). OpenGL-Vulkan bridge, jitter and motion vectors after Amplio by Z1xus (MIT). AMD FidelityFX Super Resolution 1.0 (MIT). NVIDIA DLSS (NVIDIA RTX SDK license). Notices in META-INF/licenses.",
+		"logoFile": "",
+		"screenshots": [],
+		"parent": "",
+		"requiredMods": ["angelica"],
+		"dependencies": ["angelica"],
+		"dependants": [],
+		"useDependencyInformation": true
+	}]
+}

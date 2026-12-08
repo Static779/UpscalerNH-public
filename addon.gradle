@@ -1,0 +1,77 @@
+// Packs the native bridge into the jar (Windows x64 DLL + Linux x86_64 .so, whichever have been built) plus NVIDIA's
+// DLSS libraries taken from the SDK checkout OUTSIDE this repo (never commit NVIDIA files here).
+//   gradlew build                 -> release DLSS libraries bundled (personal build)
+//   gradlew build -PwithDevDll    -> also NVIDIA's development libraries (watermark + debug hotkeys)
+//   gradlew build -PnoNvidia      -> no NVIDIA files at all (share build; players add the library themselves)
+// Build the natives first: native\build.cmd (Windows), native/build-linux.sh (Linux / WSL).
+def dlssSdk = providers.gradleProperty('dlssSdk').getOrElse('C:/Users/amirw/sdk/DLSS')
+def noNvidia = providers.gradleProperty('noNvidia').isPresent()
+def withDev = providers.gradleProperty('withDevDll').isPresent()
+// AMD FidelityFX SDK (FSR 3.1 frame generation), also OUTSIDE this repo. MIT licensed; the signed DLL is redistributable.
+def ffxSdk = providers.gradleProperty('ffxSdk').getOrElse('C:/Users/amirw/sdk/FidelityFX')
+tasks.named('processResources', ProcessResources).configure {
+    from(layout.projectDirectory.file('native/build/nhupscale_native.dll')) { into 'natives/windows-x86_64' }
+    from(layout.projectDirectory.file('native/build-linux/libnhupscale_native.so')) { into 'natives/linux-x86_64' }
+    // Our own notices (LGPL-3.0 project, AMD FSR 1 MIT notice) always ship.
+    from(layout.projectDirectory.file('LICENSE')) { into 'META-INF/licenses'; rename { 'NH-UPSCALE-LICENSE.txt' } }
+    from(layout.projectDirectory.file('NOTICE.md')) { into 'META-INF/licenses'; rename { 'NH-UPSCALE-NOTICE.md' } }
+    from(file("${ffxSdk}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll")) { into 'natives/windows-x86_64' }
+    from(file("${ffxSdk}/docs/license.md")) { into 'META-INF/licenses'; rename { 'AMD-FIDELITYFX-SDK.md' } }
+    // AMD FSR SDK 2.4 upscaling backend (FSR 4 / 3.1 / 2.3), OUTSIDE this repo. Its license.md lists both signed DLLs
+    // under the MIT section (redistribution allowed with the notice), so the notice travels with them.
+    def fsrSdk = providers.gradleProperty('fsrSdk').getOrElse('C:/Users/amirw/sdk/FidelityFX-2.4/FidelityFX-SDK-2.4.0')
+    from(file("${fsrSdk}/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_vk.dll")) { into 'natives/windows-x86_64/fsr' }
+    from(file("${fsrSdk}/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_vk.dll")) { into 'natives/windows-x86_64/fsr' }
+    from(file("${fsrSdk}/Kits/FidelityFX/docs/license.md")) { into 'META-INF/licenses'; rename { 'AMD-FSR-SDK-2.4.md' } }
+    // Linux FSR 3.1: our build of AMD's FidelityFX SDK 1.1.4 source (native/fsr3-linux), MIT.
+    from(layout.projectDirectory.file('native/build-linux/fsr3/libnhupscale_fsr3.so')) { into 'natives/linux-x86_64/fsr3' }
+    from(file("${ffxSdk}/sdk/LICENSE.txt")) { into 'META-INF/licenses'; rename { 'AMD-FIDELITYFX-SDK-1.1.4-MIT.txt' } }
+    // Linux FSR 4: fsr4-vk (third-party, GPL-3.0-only), built from source in WSL, staged OUTSIDE this repo with its
+    // LICENSE, THIRD_PARTY_NOTICES.md and LICENSES/. Optional: without the folder the jar has no Linux FSR 4.
+    def fsr4vk = providers.gradleProperty('fsr4vkDist').getOrElse('C:/Users/amirw/claude-work/linux-fsr4/dist')
+    from(file(fsr4vk)) { include '*.so'; into 'natives/linux-x86_64/fsr' }
+    from(file(fsr4vk)) { include 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'LICENSES/**', 'SOURCE.md'; into 'META-INF/licenses/fsr4-vk' }
+    if (!noNvidia) {
+        // NVIDIA's license travels with NVIDIA's library (as Amplio does).
+        from(file("${dlssSdk}/LICENSE.txt")) { into 'META-INF/licenses'; rename { 'NVIDIA-DLSS.txt' } }
+        from(file("${dlssSdk}/lib/Windows_x86_64/rel/nvngx_dlss.dll")) { into 'natives/windows-x86_64/rel' }
+        from(file("${dlssSdk}/lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.310.9.16")) { into 'natives/linux-x86_64/rel' }
+        if (withDev) {
+            from(file("${dlssSdk}/lib/Windows_x86_64/dev/nvngx_dlss.dll")) { into 'natives/windows-x86_64/dev' }
+            from(file("${dlssSdk}/lib/Linux_x86_64/dev/libnvidia-ngx-dlss.so.310.9.16")) { into 'natives/linux-x86_64/dev' }
+        }
+    }
+}
+
+// Folded modules (shadow throttle, VRS, dynres pinning, frame probe) mix into STOCK Angelica 2.2.47 classes.
+// Compile against the stock jar itself (Iris classes are not obfuscated; only its Minecraft members are SRG, and the
+// fold code never calls those). Never shipped: compileOnly.
+def angelicaJar = providers.gradleProperty('angelicaJar').getOrElse(
+    'C:/Users/amirw/AppData/Roaming/PrismLauncher/instances/Kaboom-GTNH-2.9.1-Stable/mods-backup-2026-11-30/angelica-2.2.47.jar')
+dependencies {
+    compileOnly(files(angelicaJar))
+}
+
+// VRS needs LWJGL3 (NVShadingRateImage). Its code lives in its own source set compiled against LWJGL3 only, with
+// primitive-only signatures, so the LWJGL2-compiled main code never touches an LWJGL3 type. Same jar at runtime
+// (lwjgl3ify puts LWJGL3 on the classpath).
+def lwjglLibs = providers.gradleProperty('lwjgl3Libs').getOrElse('C:/Users/amirw/AppData/Roaming/PrismLauncher/libraries/org/lwjgl')
+sourceSets {
+    lwjgl3 {
+        java { srcDir 'src/lwjgl3/java' }
+    }
+}
+dependencies {
+    lwjgl3CompileOnly(files("${lwjglLibs}/lwjgl/3.4.3/lwjgl-3.4.3.jar", "${lwjglLibs}/lwjgl-opengl/3.4.3/lwjgl-opengl-3.4.3.jar"))
+    // @Lwjgl3Aware: lwjgl3ify then leaves the class's org.lwjgl references alone (as for Angelica's lwjgl3 classes);
+    // without it they are relocated to org.lwjglx and VrsNative fails with NoClassDefFoundError (boot 2, 2026-12-01).
+    lwjgl3CompileOnly(files(providers.gradleProperty('lwjgl3ifyJar').getOrElse(
+        'C:/Users/amirw/AppData/Roaming/PrismLauncher/instances/Kaboom-GTNH-2.9.1-Stable/.minecraft/mods/lwjgl3ify-3.1.0.jar')))
+    compileOnly(sourceSets.lwjgl3.output)
+}
+tasks.named('compileLwjgl3Java', JavaCompile).configure {
+    options.release = 8
+}
+tasks.named('jar', Jar).configure {
+    from(sourceSets.lwjgl3.output)
+}
